@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # ╔═══════════════════════════════════════════════════════════════════╗
-# ║   Voyager AI - Check Prerequisites Script                         ║
+# ║   A2A Protocol Demo - Check Prerequisites Script                  ║
 # ╚═══════════════════════════════════════════════════════════════════╝
 
 # Colors for output
@@ -11,7 +11,7 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
-echo -e "${BLUE}Checking prerequisites for Voyager AI...${NC}"
+echo -e "${BLUE}Checking prerequisites for A2A Protocol Demo...${NC}"
 echo ""
 
 ERRORS=0

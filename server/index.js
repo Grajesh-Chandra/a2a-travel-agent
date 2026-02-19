@@ -239,6 +239,66 @@ app.post('/api/session/reset', (req, res) => {
 });
 
 /**
+ * A2A Agent Chat endpoint - For Agent-to-Agent protocol demo
+ * Uses Ollama to simulate individual agent responses
+ */
+app.post('/api/a2a/chat', async (req, res) => {
+  const { agentId, systemPrompt, userMessage } = req.body;
+
+  if (!systemPrompt || !userMessage) {
+    return res.status(400).json({ error: 'systemPrompt and userMessage are required' });
+  }
+
+  try {
+    const response = await fetch('http://localhost:11434/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'qwen3:8b',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userMessage }
+        ],
+        stream: false,
+        options: {
+          temperature: 0.7,
+          num_predict: 1024,
+        }
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`Ollama API error: ${response.status} - ${errorText}`);
+    }
+
+    const data = await response.json();
+
+    // Extract the response content
+    const content = data.message?.content || '';
+
+    // Remove thinking tags if qwen3 model uses them
+    const cleanContent = content
+      .replace(/<think>[\s\S]*?<\/think>/g, '')
+      .trim();
+
+    res.json({
+      success: true,
+      content: cleanContent,
+      response: cleanContent,
+      tokens: data.eval_count || Math.ceil(cleanContent.length / 4),
+      agentId: agentId || 'unknown',
+    });
+  } catch (error) {
+    logger.error('A2A chat error', { error: error.message, agentId });
+    res.status(500).json({
+      success: false,
+      error: error.message,
+    });
+  }
+});
+
+/**
  * Get session stats helper
  */
 function getSessionStats() {

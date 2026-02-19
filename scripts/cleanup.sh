@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # ╔═══════════════════════════════════════════════════════════════════╗
-# ║   Voyager AI - Travel Agent Demo Cleanup Script                   ║
+# ║   A2A Protocol Demo - Cleanup Script                              ║
 # ╚═══════════════════════════════════════════════════════════════════╝
 
 # Colors for output
@@ -13,7 +13,7 @@ NC='\033[0m' # No Color
 
 echo -e "${BLUE}"
 echo "╔═══════════════════════════════════════════════════════════════════╗"
-echo "║   Voyager AI - Cleanup                                            ║"
+echo "║   🌐 A2A Protocol Demo - Cleanup                                  ║"
 echo "╚═══════════════════════════════════════════════════════════════════╝"
 echo -e "${NC}"
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # ╔═══════════════════════════════════════════════════════════════════╗
-# ║   Voyager AI - Travel Agent Demo Startup Script                   ║
+# ║   A2A Protocol Demo - Agent-to-Agent Travel Planning             ║
 # ╚═══════════════════════════════════════════════════════════════════╝
 
 set -e
@@ -22,8 +22,8 @@ CLIENT_PORT="${CLIENT_PORT:-3000}"
 echo -e "${GOLD}"
 echo "╔═══════════════════════════════════════════════════════════════════╗"
 echo "║                                                                   ║"
-echo "║    ✈  VOYAGER AI - Travel Agent Demo                            ║"
-echo "║       Your Intelligent Travel Concierge                          ║"
+echo "║    🌐 A2A PROTOCOL DEMO - Agent-to-Agent Communication          ║"
+echo "║       Multi-Agent Travel Planning with Ollama                    ║"
 echo "║                                                                   ║"
 echo "╚═══════════════════════════════════════════════════════════════════╝"
 echo -e "${NC}"
@@ -92,7 +92,7 @@ pkill -f "vite" 2>/dev/null || true
 sleep 1
 
 # Start the development servers
-echo -e "${BLUE}Starting Voyager AI...${NC}"
+echo -e "${BLUE}Starting A2A Protocol Demo...${NC}"
 echo ""
 
 # Use npm run dev which runs both server and client
@@ -111,12 +111,12 @@ fi
 
 echo ""
 echo -e "${GOLD}═══════════════════════════════════════════════════════════════════${NC}"
-echo -e "${GREEN}✓ Voyager AI is ready!${NC}"
+echo -e "${GREEN}✓ A2A Protocol Demo is ready!${NC}"
 echo ""
+echo -e "  ${BLUE}Agents:${NC}    🧠 Atlas | ✈️ Skyler | 🏨 Haven | 🗺️ Luma | 🛡️ Vera | 💰 Finn"
 echo -e "  ${BLUE}Frontend:${NC}  http://localhost:$CLIENT_PORT"
 echo -e "  ${BLUE}Backend:${NC}   http://localhost:$SERVER_PORT"
-echo -e "  ${BLUE}WebSocket:${NC} ws://localhost:$SERVER_PORT/ws"
-echo -e "  ${BLUE}API Docs:${NC}  http://localhost:$SERVER_PORT/api/health"
+echo -e "  ${BLUE}A2A API:${NC}   http://localhost:$SERVER_PORT/api/a2a/chat"
 echo ""
 echo -e "  ${GOLD}Press Ctrl+C to stop the servers${NC}"
 echo -e "${GOLD}═══════════════════════════════════════════════════════════════════${NC}"

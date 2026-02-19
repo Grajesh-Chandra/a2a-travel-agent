@@ -1,290 +1,192 @@
-# ✈️ Voyager AI - Travel Agent Demo
+# 🌐 A2A Protocol Demo - Agent-to-Agent Travel Planning
 
-> **An AI Travel Concierge Demo powered by Ollama (qwen3:8b) with MCP Protocol Visualization**
+> **A professional demo showcasing how multiple specialized AI agents communicate using the A2A protocol to fulfill complex travel requests.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js](https://img.shields.io/badge/Node.js-18+-green.svg)](https://nodejs.org/)
 [![Ollama](https://img.shields.io/badge/Ollama-qwen3:8b-blue.svg)](https://ollama.ai)
-[![MCP](https://img.shields.io/badge/MCP-Protocol-purple.svg)](https://modelcontextprotocol.io/)
-
-![Voyager AI Demo](https://via.placeholder.com/800x400?text=Voyager+AI+Demo)
 
 ---
 
 ## 🌟 Overview
 
-Voyager AI is a production-quality demo application showcasing an AI travel concierge with real-time MCP (Model Context Protocol) tool visualization. Built with React, Express, and Ollama, it demonstrates how AI agents can use tools to plan complete travel experiences.
+This demo visualizes Agent-to-Agent (A2A) communication where a central **Orchestrator Agent** breaks down complex travel requests and delegates sub-tasks to **5 Specialist Agents**. Each agent has its own identity, capabilities, and communicates via structured JSON messages.
 
-### Key Features
+---
 
-- 🤖 **AI Travel Agent** - Intelligent concierge powered by Ollama (qwen3:8b)
-- 🔧 **7 MCP Tools** - Flights, hotels, weather, activities, itineraries, visas, currency
-- 📊 **Live Debugger** - Real-time MCP protocol visualization
-- 🎨 **Premium UI** - Dark luxurious travel-brand aesthetic
-- ⚡ **Agentic Loop** - Multi-step tool calling with up to 8 iterations
-- 🔌 **WebSocket** - Real-time log streaming
+## 🤖 The Agent Roster
+
+### 🧠 Atlas — The Orchestrator
+| Property | Value |
+|----------|-------|
+| **Role** | Master Planner & Orchestrator |
+| **Color** | Gold `#c9a84c` |
+| **Version** | 2.0.0 |
+| **Skills** | `task_decomposition`, `agent_routing`, `response_synthesis` |
+| **Description** | Receives user requests, decomposes them into sub-tasks, routes to specialist agents, and synthesizes all results into a final cohesive response. |
+
+### ✈️ Skyler — Flights Specialist
+| Property | Value |
+|----------|-------|
+| **Role** | Flight Search Expert |
+| **Color** | Sky Blue `#38bdf8` |
+| **Version** | 2.1.0 |
+| **Skills** | `search_flights`, `compare_fares`, `find_stopover_routes` |
+| **Description** | Expert in airline routes, flight pricing, timing optimization, and finding the best connections. Analyzes options based on value, duration, and quality. |
+
+### 🏨 Haven — Hotels Specialist
+| Property | Value |
+|----------|-------|
+| **Role** | Accommodation Expert |
+| **Color** | Emerald `#34d399` |
+| **Version** | 1.8.0 |
+| **Skills** | `search_hotels`, `check_availability`, `compare_properties` |
+| **Description** | Knows hotels, resorts, and unique stays worldwide. Recommends based on location, value for money, amenities, and guest ratings. |
+
+### 🗺️ Luma — Experiences Specialist
+| Property | Value |
+|----------|-------|
+| **Role** | Local Experiences Curator |
+| **Color** | Purple `#a78bfa` |
+| **Version** | 2.2.0 |
+| **Skills** | `search_activities`, `recommend_restaurants`, `cultural_tips` |
+| **Description** | Finds authentic tours, activities, hidden gems, and must-try restaurants. Creates engaging suggestions that excite travelers. |
+
+### 🛡️ Vera — Compliance Specialist
+| Property | Value |
+|----------|-------|
+| **Role** | Travel Compliance Expert |
+| **Color** | Orange `#fb923c` |
+| **Version** | 1.5.0 |
+| **Skills** | `get_visa_requirements`, `travel_advisory`, `health_requirements` |
+| **Description** | Handles visa requirements, travel advisories, health requirements, and insurance. Flags concerns and time-sensitive requirements. |
+
+### 💰 Finn — Budget Specialist
+| Property | Value |
+|----------|-------|
+| **Role** | Budget Optimization Expert |
+| **Color** | Pink `#f472b6` |
+| **Version** | 1.9.0 |
+| **Skills** | `currency_exchange`, `budget_optimization`, `cost_comparison` |
+| **Description** | Manages cost optimization, currency exchange, and budget breakdowns. Provides realistic estimates and money-saving tips. |
 
 ---
 
 ## 🚀 Quick Start
 
-### Prerequisites
-
-- **Node.js 18+** - [Download](https://nodejs.org/)
-- **Ollama** - [Install](https://ollama.ai/)
-
-### Installation
-
 ```bash
-# Clone the repository
-git clone https://github.com/Grajesh-Chandra/mcp-travel-agent.git
-cd mcp-travel-agent
+# Prerequisites: Node.js 18+ and Ollama with qwen3:8b model
+ollama pull qwen3:8b
 
-# Install dependencies
+# Install and run
 npm install
-
-# Pull the required Ollama model
-ollama pull qwen3:8b
-
-# Start the application
-npm run start
-```
-
-### Manual Start
-
-```bash
-# Terminal 1: Start Ollama (if not running)
-ollama serve
-
-# Terminal 2: Start the application
 npm run dev
 ```
 
-The application will be available at:
-- **Frontend**: http://localhost:3000
-- **Backend API**: http://localhost:3001
-- **WebSocket**: ws://localhost:3001/ws
+**Access**: http://localhost:3000
 
 ---
 
-## 📁 Project Structure
+## 📐 Three-Panel UI
 
 ```
-mcp-travel-agent/
-├── server/                   # Express backend
-│   ├── index.js             # Main server with WebSocket
-│   ├── logger.js            # Winston logging utility
-│   ├── mcpProtocol.js       # MCP protocol handler
-│   ├── mcpTools.js          # 7 mock MCP tools
-│   └── ollamaService.js     # Ollama API integration
-├── src/                     # React frontend
-│   ├── components/          # UI components
-│   │   ├── App.jsx          # Main application
-│   │   ├── ChatPanel.jsx    # Chat interface
-│   │   ├── DebuggerPanel.jsx # MCP debugger
-│   │   ├── ToolRegistry.jsx  # Tool schema viewer
-│   │   ├── SessionStats.jsx  # Live statistics
-│   │   └── ...              # Other components
-│   ├── hooks/               # React hooks
-│   │   ├── useWebSocket.js  # WebSocket connection
-│   │   └── useChat.js       # Chat state management
-│   └── utils/               # Utilities
-│       ├── api.js           # API client
-│       └── helpers.js       # Helper functions
-├── scripts/                 # Shell scripts
-│   ├── startup.sh           # Start the application
-│   ├── cleanup.sh           # Stop and cleanup
-│   └── check-prereqs.sh     # Check prerequisites
-├── logs/                    # Log files (auto-generated)
-├── public/                  # Static assets
-└── package.json
+┌──────────────────────────────────────────────────────────────┐
+│                  AGENT NETWORK MAP (280px)                    │
+│   Shows 6 agents as nodes with animated connections           │
+│   Live packet animations when agents communicate              │
+└──────────────────────────────────────────────────────────────┘
+┌─────────────────────────┬────────────────────────────────────┐
+│   CHAT INTERFACE (50%)  │      A2A DEBUGGER (50%)            │
+│                         │                                    │
+│   Talk to Atlas         │   Tab 1: Message Bus               │
+│   See contributing      │   Tab 2: Agent Cards               │
+│   agents per response   │   Tab 3: Task Tracker              │
+│                         │   Tab 4: Session Intelligence      │
+└─────────────────────────┴────────────────────────────────────┘
 ```
 
 ---
 
-## 🔧 MCP Tools
+## 📨 A2A Protocol Messages
 
-The demo includes 7 mock MCP tools that simulate travel services:
+All inter-agent communication uses structured JSON:
 
-| Tool | Description | Input |
-|------|-------------|-------|
-| `search_flights` | Search for available flights | origin, destination, date, passengers, cabin_class |
-| `search_hotels` | Search for hotels | city, check_in, check_out, guests, star_rating |
-| `get_weather_forecast` | Get weather forecast | city, start_date, end_date |
-| `search_activities` | Find activities/experiences | city, date, category, budget |
-| `create_itinerary` | Create complete itinerary | traveler_name, destination, flight/hotel/activity IDs |
-| `get_visa_requirements` | Check visa requirements | destination_country, passport_country |
-| `currency_exchange` | Convert currencies | from_currency, to_currency, amount |
-
-Each tool simulates 400-1000ms delay for realistic demo behavior.
-
----
-
-## 🖥️ Architecture
-
-### Three-Panel Layout
-
-```
-┌─────────────────────────────────┬──────────────────────────────┐
-│                                 │                              │
-│     CHAT PANEL (55%)            │    MCP DEBUGGER (45%)        │
-│                                 │                              │
-│  ┌─────────────────────────┐    │  ┌──────────────────────┐   │
-│  │ ✈ VOYAGER AI            │    │  │ Live Logs            │   │
-│  │ Your Travel Concierge   │    │  │ Request/Response     │   │
-│  └─────────────────────────┘    │  │ Tool Registry        │   │
-│                                 │  │ Session Stats        │   │
-│  User/Assistant Messages        │  └──────────────────────┘   │
-│  with inline tool cards         │                              │
-│                                 │  Real-time MCP protocol      │
-│  ┌─────────────────────────┐    │  visualization with JSON     │
-│  │ Quick Prompt Chips      │    │  syntax highlighting         │
-│  └─────────────────────────┘    │                              │
-│                                 │                              │
-└─────────────────────────────────┴──────────────────────────────┘
+**TASK** (Orchestrator → Agent):
+```json
+{
+  "a2a_version": "1.0",
+  "message_type": "TASK",
+  "from": { "agent_id": "atlas", "role": "orchestrator" },
+  "to": { "agent_id": "skyler", "role": "specialist" },
+  "task": {
+    "task_id": "uuid",
+    "title": "Search flights NYC to Dubai",
+    "priority": "HIGH"
+  }
+}
 ```
 
-### Agentic Loop
+**STATUS** / **RESULT** (Agent → Orchestrator):
+```json
+{
+  "message_type": "RESULT",
+  "result": {
+    "status": "SUCCESS",
+    "confidence": 0.94,
+    "summary": "Found 3 flights. Best: Emirates EK-512 at $542"
+  }
+}
+```
 
-1. User sends message
-2. Server sends to Ollama with tool definitions
-3. If Ollama returns `tool_use`, execute mock tool
-4. Log MCP request/response to WebSocket
-5. Return tool result to Ollama
-6. Repeat until `end_turn` (max 8 iterations)
-7. Stream final response to client
-
----
-
-## 🎨 Design System
-
-### Colors
-
-| Name | Hex | Usage |
-|------|-----|-------|
-| Navy 900 | `#0a0f1e` | Background |
-| Gold 500 | `#c9a84c` | Accents, highlights |
-| Purple | `#8b5cf6` | SYSTEM logs |
-| Blue | `#3b82f6` | REQUEST logs |
-| Yellow | `#eab308` | TOOL_CALL logs |
-| Green | `#22c55e` | TOOL_RESULT logs |
-| Red | `#ef4444` | ERROR logs |
-
-### Typography
-
-- **Headings**: Playfair Display
-- **Body**: DM Sans
-- **Code**: JetBrains Mono
-
----
-
-## 📜 Scripts
-
-```bash
-# Start development servers (frontend + backend)
-npm run dev
-
-# Start with the startup script (recommended)
-npm run start
-
-# Stop all servers
-npm run stop
-
-# Build for production
-npm run build
-
-# View server logs
-npm run logs
-
-# Check prerequisites
-bash scripts/check-prereqs.sh
+**Agent Card** (Well-Known Endpoint):
+```json
+{
+  "agent_id": "skyler",
+  "name": "Skyler - Flights Agent",
+  "version": "2.1.0",
+  "capabilities": ["search_flights", "compare_fares"],
+  "supported_message_types": ["TASK", "STATUS", "RESULT"],
+  "max_concurrent_tasks": 3
+}
 ```
 
 ---
 
-## 🔌 API Endpoints
+## ⚙️ How It Works
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/health` | Server health check |
-| POST | `/api/mcp/init` | Initialize MCP session |
-| GET | `/api/mcp/handshake` | Get MCP handshake sequence |
-| GET | `/api/tools` | List all registered tools |
-| GET | `/api/tools/stats` | Get tool usage statistics |
-| POST | `/api/chat` | Send chat message |
-| GET | `/api/stats` | Get session statistics |
-| POST | `/api/session/reset` | Reset session |
+1. 👤 User sends request to Atlas
+2. 🧠 Atlas decomposes into sub-tasks (LLM call)
+3. 📨 Tasks dispatched to specialists in parallel
+4. ⚙️ Each agent processes with its own LLM context
+5. 📬 Results returned via A2A messages
+6. 🔀 Atlas synthesizes all results (LLM call)
+7. 💬 Final response with contributor badges
 
 ---
 
-## 🔒 Environment Variables
+## 🔌 API
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `PORT` | `3001` | Backend server port |
-| `OLLAMA_URL` | `http://localhost:11434` | Ollama API URL |
-| `OLLAMA_MODEL` | `qwen3:8b` | Ollama model to use |
-| `LOG_LEVEL` | `debug` | Logging level |
-| `NODE_ENV` | `development` | Environment |
+| Endpoint | Description |
+|----------|-------------|
+| `POST /api/a2a/chat` | A2A agent communication |
+| `GET /api/health` | Health check |
+| `GET /api/tools` | List MCP tools |
 
 ---
 
-## 🐛 Troubleshooting
+## 🎨 Design
 
-### Ollama not responding
-
-```bash
-# Start Ollama server
-ollama serve
-
-# Pull the required model
-ollama pull qwen3:8b
-
-# Verify model is available
-ollama list
-```
-
-### Port already in use
-
-```bash
-# Kill processes on ports 3000 and 3001
-lsof -ti:3000,3001 | xargs kill -9
-
-# Or use the cleanup script
-npm run stop
-```
-
-### WebSocket connection failed
-
-The WebSocket connects to `ws://localhost:3001/ws`. Ensure the backend server is running and no firewall is blocking the connection.
+- **Background**: `#030712` (near black)
+- **Accent**: `#c9a84c` (gold)
+- **Fonts**: Space Grotesk (UI), Inter (body), JetBrains Mono (code)
+- **Aesthetic**: Deep space / mission control with glass morphism
 
 ---
 
 ## 📄 License
 
-MIT License - see [LICENSE](LICENSE) for details.
+MIT License
 
 ---
 
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Submit a pull request
-
----
-
-## 👨‍💻 Author
-
-**Grajesh Chandra**
-
----
-
-## 🙏 Acknowledgments
-
-- [Ollama](https://ollama.ai) - Local LLM runtime
-- [Anthropic MCP](https://modelcontextprotocol.io/) - Model Context Protocol
-- [React](https://react.dev) - UI framework
-- [Tailwind CSS](https://tailwindcss.com) - Styling
-- [Express](https://expressjs.com) - Backend framework
+**Built with React, Ollama, and the A2A Protocol**

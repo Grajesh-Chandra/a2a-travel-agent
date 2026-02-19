@@ -131,6 +131,19 @@ const QUICK_PROMPTS = [
   'Family trip to Disney Orlando, 4 people',
 ];
 
+// Follow-up suggestions to appear after chat responses
+// These help users continue testing A2A interactions
+const FOLLOW_UP_SUGGESTIONS = [
+  { icon: '✈️', text: 'Find cheaper flight options', agentHint: 'Skyler' },
+  { icon: '🏨', text: 'Show more hotel alternatives', agentHint: 'Haven' },
+  { icon: '🗺️', text: 'What activities are nearby?', agentHint: 'Luma' },
+  { icon: '💰', text: 'Optimize my budget', agentHint: 'Finn' },
+  { icon: '🛡️', text: 'Check visa requirements', agentHint: 'Vera' },
+  { icon: '📅', text: 'Extend trip by 2 more days', agentHint: 'Atlas' },
+  { icon: '🔄', text: 'Compare with another destination', agentHint: 'Atlas' },
+  { icon: '🍽️', text: 'Recommend local restaurants', agentHint: 'Luma' },
+];
+
 // Demo guide steps
 const DEMO_STEPS = [
   { icon: '👤', label: 'Request', key: 'user_request', description: 'User sends a travel request to Atlas, the orchestrator agent' },
@@ -1309,6 +1322,16 @@ Synthesize these results into a cohesive, helpful travel recommendation for the 
               <ChatMessage key={i} message={msg} />
             ))}
 
+            {/* Show follow-up suggestions after assistant response when not processing */}
+            {state.messages.length > 0 &&
+              state.messages[state.messages.length - 1].role === 'assistant' &&
+              !state.isProcessing && (
+                <FollowUpSuggestions
+                  onSelect={handleQuickPrompt}
+                  disabled={state.isProcessing}
+                />
+            )}
+
             {state.isProcessing && (
               <div className="flex items-center gap-3 p-4">
                 <div className="w-8 h-8 rounded-full flex items-center justify-center text-lg"
@@ -1703,6 +1726,46 @@ function ChatMessage({ message }) {
           👤
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Follow-up suggestions component
+ * Shows clickable suggestions after assistant responses to help users continue testing A2A
+ */
+function FollowUpSuggestions({ onSelect, disabled }) {
+  // Randomly pick 4 suggestions to show variety
+  const [suggestions] = useState(() => {
+    const shuffled = [...FOLLOW_UP_SUGGESTIONS].sort(() => Math.random() - 0.5);
+    return shuffled.slice(0, 4);
+  });
+
+  return (
+    <div className="mt-4 mb-2">
+      <div className="text-xs text-gray-500 mb-2 flex items-center gap-2">
+        <span>💡</span>
+        <span>Continue exploring with these suggestions:</span>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {suggestions.map((suggestion, i) => (
+          <button
+            key={i}
+            onClick={() => onSelect(suggestion.text)}
+            disabled={disabled}
+            className="px-3 py-1.5 text-sm rounded-lg bg-white/5 hover:bg-white/10
+              border border-white/10 hover:border-amber-500/50 transition-all
+              disabled:opacity-50 disabled:cursor-not-allowed
+              flex items-center gap-2 group"
+          >
+            <span className="text-base">{suggestion.icon}</span>
+            <span className="text-gray-300 group-hover:text-white">{suggestion.text}</span>
+            <span className="text-xs text-gray-600 group-hover:text-amber-400/70">
+              → {suggestion.agentHint}
+            </span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

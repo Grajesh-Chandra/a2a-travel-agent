@@ -9,10 +9,20 @@ import { createServer } from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-import logger from './logger.js';
+import logger, { initializeLogging, logA2AInit, logAgentRegistration, logApiRequest, logAgentTask, logAgentResult, logError } from './logger.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+// Initialize logging (clears old logs for fresh session)
+initializeLogging();
+
+// Log A2A protocol initialization
+logA2AInit({
+  name: 'A2A Travel Demo Server',
+  version: '1.0.0',
+  capabilities: ['agent_cards', 'task_tracking', 'agent_routing'],
+});
 
 // Configuration
 const PORT = process.env.PORT || 3001;
@@ -251,12 +261,25 @@ app.get('/.well-known/agent-card.json', (req, res) => {
  */
 app.post('/api/a2a/chat', async (req, res) => {
   const { agentId, systemPrompt, userMessage } = req.body;
+  const startTime = Date.now();
 
   if (!systemPrompt || !userMessage) {
     return res.status(400).json({ error: 'systemPrompt and userMessage are required' });
   }
 
+  // Log incoming A2A task
+  logAgentTask(agentId || 'unknown', 'Processing request', {
+    messagePreview: userMessage.substring(0, 100),
+  });
+
   try {
+    // Log API request to Ollama
+    logApiRequest({
+      model: OLLAMA_MODEL,
+      agentId: agentId || 'unknown',
+      messages: 2,
+    });
+
     const response = await fetch(`${OLLAMA_URL}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -289,6 +312,14 @@ app.post('/api/a2a/chat', async (req, res) => {
       .replace(/<think>[\s\S]*?<\/think>/g, '')
       .trim();
 
+    const durationMs = Date.now() - startTime;
+
+    // Log agent result
+    logAgentResult(agentId || 'unknown', {
+      tokens: data.eval_count || Math.ceil(cleanContent.length / 4),
+      contentLength: cleanContent.length,
+    }, durationMs);
+
     res.json({
       success: true,
       content: cleanContent,
@@ -297,6 +328,7 @@ app.post('/api/a2a/chat', async (req, res) => {
       agentId: agentId || 'unknown',
     });
   } catch (error) {
+    logError(error, { agentId });
     logger.error('A2A chat error', { error: error.message, agentId });
     res.status(500).json({
       success: false,
@@ -325,6 +357,9 @@ server.listen(PORT, HOST, () => {
   logger.info(`🤖 Using Ollama model: ${OLLAMA_MODEL}`);
   logger.info(`📋 ${Object.keys(AGENTS).length} agents available`);
   logger.info(`🌐 Agent Cards: http://${HOST}:${PORT}/.well-known/agent-cards.json`);
+
+  // Log agent registration to A2A log
+  logAgentRegistration(Object.values(AGENTS));
 
   // Check Ollama health on startup
   checkOllamaHealth().then(health => {

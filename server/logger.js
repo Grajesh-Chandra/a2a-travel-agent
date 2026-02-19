@@ -6,6 +6,7 @@
 import winston from 'winston';
 import DailyRotateFile from 'winston-daily-rotate-file';
 import path from 'path';
+import fs from 'fs';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -47,9 +48,9 @@ const errorFileTransport = new DailyRotateFile({
   format: fileFormat,
 });
 
-// MCP-specific transport for debugging
-const mcpFileTransport = new DailyRotateFile({
-  filename: path.join(logsDir, 'mcp-%DATE%.log'),
+// A2A protocol-specific transport for debugging agent communication
+const a2aFileTransport = new DailyRotateFile({
+  filename: path.join(logsDir, 'a2a-%DATE%.log'),
   datePattern: 'YYYY-MM-DD',
   maxSize: '20m',
   maxFiles: '7d',
@@ -66,16 +67,16 @@ const logger = winston.createLogger({
   ],
 });
 
-// MCP-specific logger
-const mcpLogger = winston.createLogger({
+// A2A protocol-specific logger for agent communication
+const a2aLogger = winston.createLogger({
   level: 'debug',
   transports: [
     new winston.transports.Console({ format: consoleFormat }),
-    mcpFileTransport,
+    a2aFileTransport,
   ],
 });
 
-// Log types for MCP debugging
+// Log types for A2A protocol debugging
 export const LogType = {
   SYSTEM: 'SYSTEM',
   REQUEST: 'REQUEST',
@@ -96,9 +97,9 @@ export const LogTypeConfig = {
 };
 
 /**
- * Create a structured log entry for MCP debugging
+ * Create a structured log entry for A2A protocol debugging
  */
-export function createMcpLogEntry(type, label, data = {}) {
+export function createA2ALogEntry(type, label, data = {}) {
   const entry = {
     id: `log_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
     type,
@@ -115,16 +116,16 @@ export function createMcpLogEntry(type, label, data = {}) {
     data,
   };
 
-  mcpLogger.info(label, { type, data });
+  a2aLogger.info(label, { type, data });
   return entry;
 }
 
 /**
- * Log MCP protocol initialization
+ * Log A2A protocol initialization
  */
-export function logMcpInit(serverInfo) {
-  return createMcpLogEntry(LogType.SYSTEM, 'MCP Session Initialized', {
-    protocolVersion: '2024-11-05',
+export function logA2AInit(serverInfo) {
+  return createA2ALogEntry(LogType.SYSTEM, 'A2A Session Initialized', {
+    protocolVersion: '1.0',
     serverName: serverInfo.name,
     serverVersion: serverInfo.version,
     capabilities: serverInfo.capabilities,
@@ -132,11 +133,11 @@ export function logMcpInit(serverInfo) {
 }
 
 /**
- * Log tool registration
+ * Log agent registration
  */
-export function logToolRegistration(tools) {
-  return createMcpLogEntry(LogType.SYSTEM, `Registered ${tools.length} MCP tools`, {
-    tools: tools.map(t => ({ name: t.name, description: t.description })),
+export function logAgentRegistration(agents) {
+  return createA2ALogEntry(LogType.SYSTEM, `Registered ${agents.length} A2A agents`, {
+    agents: agents.map(a => ({ id: a.id, name: a.name, role: a.role })),
   });
 }
 
@@ -144,33 +145,32 @@ export function logToolRegistration(tools) {
  * Log outgoing API request
  */
 export function logApiRequest(requestData) {
-  return createMcpLogEntry(LogType.REQUEST, '→ Ollama API Request', {
+  return createA2ALogEntry(LogType.REQUEST, '→ Ollama API Request', {
     model: requestData.model,
     messageCount: requestData.messages?.length,
-    toolCount: requestData.tools?.length,
+    agentId: requestData.agentId,
     payload: requestData,
   });
 }
 
 /**
- * Log tool invocation
+ * Log agent task dispatch
  */
-export function logToolCall(toolName, toolInput, mcpRequest) {
-  return createMcpLogEntry(LogType.TOOL_CALL, `→ ${toolName} invoked`, {
-    toolName,
-    arguments: toolInput,
-    mcpRequest,
+export function logAgentTask(agentId, taskTitle, taskData) {
+  return createA2ALogEntry(LogType.TOOL_CALL, `→ Task dispatched to ${agentId}`, {
+    agentId,
+    taskTitle,
+    taskData,
   });
 }
 
 /**
- * Log tool result
+ * Log agent task result
  */
-export function logToolResult(toolName, result, mcpResponse, durationMs) {
-  return createMcpLogEntry(LogType.TOOL_RESULT, `← ${toolName} completed (${durationMs}ms)`, {
-    toolName,
+export function logAgentResult(agentId, result, durationMs) {
+  return createA2ALogEntry(LogType.TOOL_RESULT, `← ${agentId} completed (${durationMs}ms)`, {
+    agentId,
     result,
-    mcpResponse,
     durationMs,
   });
 }
@@ -179,7 +179,7 @@ export function logToolResult(toolName, result, mcpResponse, durationMs) {
  * Log final response
  */
 export function logResponse(response) {
-  return createMcpLogEntry(LogType.RESPONSE, '← Final Response', {
+  return createA2ALogEntry(LogType.RESPONSE, '← Final Response', {
     stopReason: response.done_reason || response.done ? 'end_turn' : 'tool_use',
     content: response.message?.content,
   });
@@ -189,10 +189,69 @@ export function logResponse(response) {
  * Log error
  */
 export function logError(error, context = {}) {
-  return createMcpLogEntry(LogType.ERROR, `Error: ${error.message}`, {
+  return createA2ALogEntry(LogType.ERROR, `Error: ${error.message}`, {
     message: error.message,
     stack: error.stack,
     ...context,
+  });
+}
+
+/**
+ * Clear old log files from previous sessions
+ * Call this on server startup to ensure fresh logs
+ */
+export function clearOldLogs() {
+  try {
+    // Ensure logs directory exists
+    if (!fs.existsSync(logsDir)) {
+      fs.mkdirSync(logsDir, { recursive: true });
+      logger.info('Created logs directory');
+      return;
+    }
+
+    const files = fs.readdirSync(logsDir);
+    let clearedCount = 0;
+
+    files.forEach(file => {
+      const filePath = path.join(logsDir, file);
+      // Clear .log files and audit .json files
+      if (file.endsWith('.log') || file.endsWith('.json')) {
+        try {
+          fs.unlinkSync(filePath);
+          clearedCount++;
+        } catch (e) {
+          // File might be in use, try truncating instead for .log files
+          if (file.endsWith('.log')) {
+            fs.writeFileSync(filePath, '');
+            clearedCount++;
+          }
+        }
+      }
+    });
+
+    if (clearedCount > 0) {
+      logger.info(`Cleared ${clearedCount} old log/audit files for fresh session`);
+    }
+  } catch (err) {
+    logger.warn('Could not clear old logs:', { error: err.message });
+  }
+}
+
+/**
+ * Initialize logging - call this when server starts
+ */
+export function initializeLogging() {
+  // Ensure logs directory exists
+  if (!fs.existsSync(logsDir)) {
+    fs.mkdirSync(logsDir, { recursive: true });
+  }
+
+  // Clear old logs for fresh session
+  clearOldLogs();
+
+  logger.info('Logging initialized', {
+    logsDir,
+    level: process.env.LOG_LEVEL || 'debug',
   });
 }
 

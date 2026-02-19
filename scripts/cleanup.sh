@@ -38,12 +38,20 @@ for port in 3000 3001; do
 done
 
 # Optional: Clean build artifacts
-read -p "Clean build artifacts and logs? (y/N): " -n 1 -r
+read -p "Clean build artifacts? (y/N): " -n 1 -r
 echo
 if [[ $REPLY =~ ^[Yy]$ ]]; then
     echo -e "${BLUE}Cleaning build artifacts...${NC}"
     rm -rf dist 2>/dev/null && echo -e "${GREEN}✓ Removed dist/${NC}"
-    rm -rf logs/*.log 2>/dev/null && echo -e "${GREEN}✓ Cleared logs${NC}"
+fi
+
+# Optional: Clean log files
+read -p "Clear all log files? (y/N): " -n 1 -r
+echo
+if [[ $REPLY =~ ^[Yy]$ ]]; then
+    echo -e "${BLUE}Clearing log files...${NC}"
+    rm -f logs/*.log 2>/dev/null && echo -e "${GREEN}✓ Cleared all .log files${NC}"
+    rm -f logs/*.json 2>/dev/null && echo -e "${GREEN}✓ Cleared audit files${NC}"
 fi
 
 # Optional: Clean node_modules

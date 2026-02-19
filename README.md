@@ -7,7 +7,8 @@
 [![Ollama](https://img.shields.io/badge/Ollama-qwen3:8b-blue.svg)](https://ollama.ai)
 [![A2A Protocol](https://img.shields.io/badge/A2A%20Protocol-v1.0-c9a84c.svg)](https://a2a-protocol.org)
 
----
+![A2A Protocol Demo](public/voyager-demo-banner.svg)
+
 
 ## 🌟 Overview
 
@@ -24,7 +25,7 @@ This implementation follows the [A2A Protocol Specification](https://a2a-protoco
 - ✅ **TaskArtifactUpdateEvent** for delivering results (Section 4.3.3)
 - ✅ **JSON-RPC 2.0** protocol binding with `SendMessage` method (Section 5)
 
----
+
 
 ## 🤖 The Agent Roster
 
@@ -82,7 +83,7 @@ This implementation follows the [A2A Protocol Specification](https://a2a-protoco
 | **Skills** | `currency_exchange`, `budget_optimization`, `cost_comparison` |
 | **Description** | Manages cost optimization, currency exchange, and budget breakdowns. Provides realistic estimates and money-saving tips. |
 
----
+
 
 ## 🚀 Quick Start
 
@@ -97,7 +98,7 @@ npm run dev
 
 **Access**: http://localhost:3000
 
----
+
 
 ## 📐 Three-Panel UI
 
@@ -117,7 +118,7 @@ npm run dev
 └─────────────────────────┴────────────────────────────────────┘
 ```
 
----
+
 
 ## 📨 A2A Protocol Messages (Official Spec)
 
@@ -205,7 +206,7 @@ All inter-agent communication follows the **A2A Protocol v1.0** specification wi
 }
 ```
 
----
+
 
 ## ⚙️ How It Works (A2A Protocol Flow)
 
@@ -227,7 +228,7 @@ TASK_STATE_SUBMITTED  →  TASK_STATE_WORKING  →  TASK_STATE_COMPLETED
                                              └→  TASK_STATE_CANCELED
 ```
 
----
+
 
 ## 🔌 API
 
@@ -239,7 +240,7 @@ TASK_STATE_SUBMITTED  →  TASK_STATE_WORKING  →  TASK_STATE_COMPLETED
 | `GET /.well-known/agent-cards.json` | All 6 Agent Cards (discovery) |
 | `GET /agents/:id/.well-known/agent-card.json` | Specific agent's card (skyler, haven, luma, vera, finn) |
 
----
+
 
 ## 🎨 Design
 
@@ -248,13 +249,13 @@ TASK_STATE_SUBMITTED  →  TASK_STATE_WORKING  →  TASK_STATE_COMPLETED
 - **Fonts**: Space Grotesk (UI), Inter (body), JetBrains Mono (code)
 - **Aesthetic**: Deep space / mission control with glass morphism
 
----
+
 
 ## 📄 License
 
 MIT License
 
----
+
 
 ## 📚 References
 
@@ -262,6 +263,6 @@ MIT License
 - [A2A GitHub Repository](https://github.com/a2aproject/A2A)
 - [Google A2A Project](https://github.com/google/A2A)
 
----
+
 
 **Built with React, Ollama, and the [A2A Protocol v1.0](https://a2a-protocol.org)**

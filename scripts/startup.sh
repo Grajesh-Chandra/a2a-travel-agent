@@ -82,8 +82,12 @@ if [ ! -d "node_modules" ]; then
     npm install
 fi
 
-# Create logs directory
+# Create logs directory and clear old logs for fresh session
 mkdir -p logs
+echo -e "${BLUE}Preparing logs directory...${NC}"
+# Clear all log files and audit files for a fresh session (including hidden files)
+find logs -maxdepth 1 -type f \( -name "*.log" -o -name "*.json" -o -name ".*.json" \) -delete 2>/dev/null
+echo -e "${GREEN}✓ Cleared old logs for fresh session${NC}"
 
 # Clean up any existing processes
 echo -e "${BLUE}Cleaning up existing processes...${NC}"
@@ -117,6 +121,7 @@ echo -e "  ${BLUE}Agents:${NC}    🧠 Atlas | ✈️ Skyler | 🏨 Haven | 🗺
 echo -e "  ${BLUE}Frontend:${NC}  http://localhost:$CLIENT_PORT"
 echo -e "  ${BLUE}Backend:${NC}   http://localhost:$SERVER_PORT"
 echo -e "  ${BLUE}A2A API:${NC}   http://localhost:$SERVER_PORT/api/a2a/chat"
+echo -e "  ${BLUE}Logs:${NC}      ./logs/ (server, mcp, error logs)"
 echo ""
 echo -e "  ${GOLD}Press Ctrl+C to stop the servers${NC}"
 echo -e "${GOLD}═══════════════════════════════════════════════════════════════════${NC}"

@@ -2,20 +2,55 @@
  * A2A Protocol Demo - Agent-to-Agent Communication Visualization
  *
  * A professional demo showcasing how multiple specialized AI agents
- * communicate using the A2A protocol to fulfill complex travel requests.
+ * communicate using the official A2A protocol (v1.0) to fulfill complex travel requests.
  *
- * Uses real Anthropic API (claude-sonnet-4-20250514) for all agent calls.
+ * Follows the A2A Protocol Specification: https://a2a-protocol.org/specification/
+ * - Agent Discovery via Agent Cards at /.well-known/agent-card.json
+ * - JSON-RPC 2.0 over HTTP(S) protocol binding
+ * - Task lifecycle with proper TaskState enum
+ * - Message/Artifact structure per spec
+ *
+ * Uses Ollama (qwen3:8b) for local LLM inference.
  */
 
 import React, { useState, useEffect, useRef, useCallback, useReducer } from 'react';
 
 // ════════════════════════════════════════════════════════════════════════════════
-// CONSTANTS & CONFIGURATION
+// A2A PROTOCOL CONSTANTS (per official spec v1.0)
 // ════════════════════════════════════════════════════════════════════════════════
 
-const A2A_VERSION = '1.0';
+const A2A_PROTOCOL_VERSION = '1.0';
 const OLLAMA_MODEL = 'qwen3:8b';
 const API_BASE = '/api/a2a/chat';
+const AGENT_CARD_BASE = '/agents'; // Base URL for agent card discovery
+
+// TaskState enum per A2A spec Section 4.1.3
+const TASK_STATE = {
+  SUBMITTED: 'TASK_STATE_SUBMITTED',
+  WORKING: 'TASK_STATE_WORKING',
+  INPUT_REQUIRED: 'TASK_STATE_INPUT_REQUIRED',
+  COMPLETED: 'TASK_STATE_COMPLETED',
+  FAILED: 'TASK_STATE_FAILED',
+  CANCELED: 'TASK_STATE_CANCELED',
+  REJECTED: 'TASK_STATE_REJECTED',
+};
+
+// Role enum per A2A spec Section 4.1.5
+const ROLE = {
+  USER: 'ROLE_USER',
+  AGENT: 'ROLE_AGENT',
+};
+
+// A2A JSON-RPC Methods per spec Section 9.4
+const A2A_METHODS = {
+  SEND_MESSAGE: 'SendMessage',
+  SEND_STREAMING_MESSAGE: 'SendStreamingMessage',
+  GET_TASK: 'GetTask',
+  LIST_TASKS: 'ListTasks',
+  CANCEL_TASK: 'CancelTask',
+  SUBSCRIBE_TO_TASK: 'SubscribeToTask',
+  GET_EXTENDED_AGENT_CARD: 'GetExtendedAgentCard',
+};
 
 // Agent Definitions
 const AGENTS = {
@@ -108,22 +143,177 @@ const DEMO_STEPS = [
 ];
 
 // ════════════════════════════════════════════════════════════════════════════════
-// UTILITY FUNCTIONS
+// A2A PROTOCOL UTILITY FUNCTIONS (per official spec)
 // ════════════════════════════════════════════════════════════════════════════════
 
 const generateId = () => crypto.randomUUID();
 const timestamp = () => new Date().toISOString();
 
-// Create A2A message
-const createA2AMessage = (from, to, type, payload) => ({
-  a2a_version: A2A_VERSION,
-  message_id: generateId(),
-  timestamp: timestamp(),
-  from: { agent_id: from.id, agent_name: from.name, role: from.role },
-  to: { agent_id: to.id, agent_name: to.name, role: to.role },
-  message_type: type,
-  ...payload,
+/**
+ * Create an Agent Card per A2A spec Section 4.4.1
+ * Agent Cards are published at /.well-known/agent-card.json
+ */
+const createAgentCard = (agent) => ({
+  name: `${agent.name} - ${agent.role.charAt(0).toUpperCase() + agent.role.slice(1)} Agent`,
+  description: agent.description,
+  version: agent.version,
+  // supportedInterfaces per spec Section 4.4.6
+  supportedInterfaces: [
+    {
+      url: `https://agents.example.com/${agent.id}/a2a/v1`,
+      protocolBinding: 'JSONRPC',
+      protocolVersion: A2A_PROTOCOL_VERSION,
+    },
+  ],
+  // capabilities per spec Section 4.4.3
+  capabilities: {
+    streaming: true,
+    pushNotifications: false,
+    stateTransitionHistory: true,
+    extendedAgentCard: false,
+  },
+  // skills per spec Section 4.4.5
+  skills: agent.skills.map(skill => ({
+    id: skill,
+    name: skill.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
+    description: `${agent.name} capability: ${skill}`,
+    tags: [agent.role, 'travel'],
+    inputModes: ['text/plain', 'application/json'],
+    outputModes: ['text/plain', 'application/json'],
+  })),
+  defaultInputModes: ['text/plain', 'application/json'],
+  defaultOutputModes: ['text/plain', 'application/json'],
+  // Metadata extension
+  metadata: {
+    agentId: agent.id,
+    emoji: agent.emoji,
+    color: agent.color,
+    maxConcurrentTasks: agent.maxConcurrentTasks,
+  },
 });
+
+/**
+ * Create a Message per A2A spec Section 4.1.4
+ * Messages have role (ROLE_USER/ROLE_AGENT) and parts array
+ * @param {string} role - ROLE.USER or ROLE.AGENT
+ * @param {string|Array} contentOrParts - Text string or array of parts
+ */
+const createMessage = (role, contentOrParts, messageId = null) => ({
+  messageId: messageId || generateId(),
+  role: role,
+  parts: Array.isArray(contentOrParts)
+    ? contentOrParts
+    : [{ type: 'text', text: contentOrParts }],
+  timestamp: timestamp(),
+});
+
+/**
+ * Create a Task per A2A spec Section 4.1.1
+ * Tasks track processing state with TaskStatus
+ */
+const createTask = (contextId = null) => ({
+  id: generateId(),
+  contextId: contextId || generateId(),
+  status: {
+    state: TASK_STATE.SUBMITTED,
+    timestamp: timestamp(),
+  },
+  history: [],
+  artifacts: [],
+});
+
+/**
+ * Create a TaskStatusUpdateEvent per A2A spec Section 4.2.1
+ * Used for streaming updates
+ * @param {string} taskId - The task ID
+ * @param {string} state - TaskState value
+ * @param {object|string|null} messageOrParts - Message object with role/parts, or text string
+ */
+const createTaskStatusUpdate = (taskId, state, messageOrParts = null) => {
+  let message = null;
+  if (messageOrParts) {
+    if (typeof messageOrParts === 'string') {
+      message = createMessage(ROLE.AGENT, messageOrParts);
+    } else if (messageOrParts.role && messageOrParts.parts) {
+      // Already a message object
+      message = { ...messageOrParts, messageId: messageOrParts.messageId || generateId(), timestamp: timestamp() };
+    } else if (messageOrParts.parts) {
+      // Has parts but missing role, default to AGENT
+      message = createMessage(messageOrParts.role || ROLE.AGENT, messageOrParts.parts);
+    }
+  }
+  return {
+    taskId,
+    status: {
+      state,
+      timestamp: timestamp(),
+      ...(message && { message }),
+    },
+  };
+};
+
+/**
+ * Create a TaskArtifactUpdateEvent per A2A spec Section 4.2.2
+ * Used for delivering results
+ * @param {string} taskId - The task ID
+ * @param {object|string} artifactOrName - Artifact object or artifact name string
+ * @param {*} content - Content (if artifactOrName is a string)
+ */
+const createArtifactUpdate = (taskId, artifactOrName, content = null) => {
+  // Handle both (taskId, artifactObject) and (taskId, name, content) signatures
+  if (typeof artifactOrName === 'object') {
+    return {
+      taskId,
+      artifact: {
+        artifactId: artifactOrName.artifactId || generateId(),
+        name: artifactOrName.name,
+        parts: artifactOrName.parts || [],
+        ...(artifactOrName.metadata && { metadata: artifactOrName.metadata }),
+      },
+    };
+  }
+  // Simple name + content signature
+  return {
+    taskId,
+    artifact: {
+      artifactId: generateId(),
+      name: artifactOrName,
+      parts: [{ type: 'text', text: typeof content === 'string' ? content : JSON.stringify(content, null, 2) }],
+    },
+  };
+};
+
+/**
+ * Create a JSON-RPC 2.0 Request per A2A spec Section 9.3
+ */
+const createJsonRpcRequest = (method, params, id = null) => ({
+  jsonrpc: '2.0',
+  id: id || generateId(),
+  method,
+  params,
+});
+
+/**
+ * Create a SendMessageRequest per A2A spec Section 3.2.1
+ * @param {string|Array} contentOrParts - Text or parts array
+ * @param {string} taskId - Task ID (optional)
+ * @param {object} config - Configuration options
+ */
+const createSendMessageRequest = (contentOrParts, taskId = null, config = {}) => {
+  const requestId = generateId();
+  const message = createMessage(ROLE.USER, contentOrParts);
+  return {
+    id: requestId,
+    message: {
+      ...message,
+      ...(taskId && { taskId }),
+    },
+    configuration: {
+      acceptedOutputModes: config.outputModes || ['text/plain', 'application/json'],
+      blocking: config.blocking || false,
+    },
+  };
+};
 
 // JSON syntax highlighter
 const JsonHighlight = ({ data, collapsed = false }) => {
@@ -537,12 +727,20 @@ export default function A2ADemo() {
         'atlas'
       );
 
-      // Log internal planning message
-      const planningMessage = createA2AMessage(
-        AGENTS.atlas, AGENTS.atlas, 'INTERNAL',
-        { planning: 'Task decomposition', raw_output: decomposeResult.content }
-      );
-      dispatch({ type: 'ADD_A2A_MESSAGE', payload: planningMessage });
+      // Log internal planning as a TaskStatusUpdateEvent (Atlas processing)
+      const planningTaskId = generateId();
+      const planningEvent = {
+        id: generateId(),
+        eventType: 'TaskStatusUpdateEvent',
+        timestamp: Date.now(),
+        payload: createTaskStatusUpdate(planningTaskId, TASK_STATE.WORKING, {
+          role: ROLE.AGENT,
+          parts: [{ type: 'text', text: 'Analyzing request and decomposing into subtasks...' }],
+        }),
+        from: AGENTS.atlas,
+        to: AGENTS.atlas,
+      };
+      dispatch({ type: 'ADD_A2A_MESSAGE', payload: planningEvent });
 
       // Parse decomposition
       let decomposition;
@@ -572,37 +770,81 @@ export default function A2ADemo() {
       const agentResults = [];
       const taskPromises = [];
 
-      for (const task of decomposition.tasks || []) {
-        const agent = AGENTS[task.agent_id];
+      for (const subtask of decomposition.tasks || []) {
+        const agent = AGENTS[subtask.agent_id];
         if (!agent) continue;
 
         const taskId = generateId();
 
-        // Create and log TASK message
-        const taskMessage = createA2AMessage(
-          AGENTS.atlas, agent, 'TASK',
-          {
-            task: {
-              task_id: taskId,
-              title: task.task_title,
-              description: task.task_description,
-              priority: task.priority || 'MEDIUM',
-              context: task.context || {},
-              expected_output: 'Analysis and recommendations',
-              deadline_ms: 10000,
-            },
-          }
-        );
-        dispatch({ type: 'ADD_A2A_MESSAGE', payload: taskMessage });
+        // AGENT CARD DISCOVERY: Fetch agent card from /.well-known/agent-card.json (per A2A spec)
+        let agentCard;
+        const agentCardUrl = `${AGENT_CARD_BASE}/${agent.id}/.well-known/agent-card.json`;
 
-        // Add task to tracker
+        try {
+          // Actually fetch the agent card from the server
+          const cardResponse = await fetch(agentCardUrl);
+          if (cardResponse.ok) {
+            agentCard = await cardResponse.json();
+          } else {
+            // Fallback to client-side generation if server doesn't respond
+            console.warn(`Agent card fetch failed for ${agent.id}, using fallback`);
+            agentCard = createAgentCard(agent);
+          }
+        } catch (fetchError) {
+          // Fallback to client-side generation on network error
+          console.warn(`Agent card fetch error for ${agent.id}:`, fetchError.message);
+          agentCard = createAgentCard(agent);
+        }
+
+        const cardDiscoveryEvent = {
+          id: generateId(),
+          eventType: 'AgentCard',
+          timestamp: Date.now(),
+          payload: {
+            description: `Fetched agent card from ${agentCardUrl}`,
+            agentCard: agentCard,
+            source: agentCard.url ? 'server' : 'fallback',
+          },
+          from: agent,
+          to: AGENTS.atlas,
+        };
+        dispatch({ type: 'ADD_A2A_MESSAGE', payload: cardDiscoveryEvent });
+
+        // Store agent card for display
+        dispatch({ type: 'ADD_AGENT_CARD', payload: { agentId: agent.id, card: agentCard } });
+
+        // Create A2A Task object per A2A spec Section 4.3
+        const a2aTask = createTask(taskId);
+
+        // Send initial message using SendMessage method (JSON-RPC 2.0)
+        const sendMessageRequest = createSendMessageRequest(
+          `Task: ${subtask.task_title}\n\n${subtask.task_description}`,
+          taskId
+        );
+
+        const taskDispatchEvent = {
+          id: generateId(),
+          eventType: 'SendMessage',
+          timestamp: Date.now(),
+          payload: {
+            jsonrpc: '2.0',
+            method: A2A_METHODS.SEND_MESSAGE,
+            id: sendMessageRequest.id,
+            params: sendMessageRequest,
+          },
+          from: AGENTS.atlas,
+          to: agent,
+        };
+        dispatch({ type: 'ADD_A2A_MESSAGE', payload: taskDispatchEvent });
+
+        // Add task to tracker with A2A TaskState
         dispatch({
           type: 'ADD_TASK',
           payload: {
             task_id: taskId,
             agent_id: agent.id,
-            title: task.task_title,
-            status: 'QUEUED',
+            title: subtask.task_title,
+            status: TASK_STATE.SUBMITTED,
             startTime: Date.now(),
           }
         });
@@ -615,19 +857,21 @@ export default function A2ADemo() {
         // Create task promise
         const taskPromise = (async () => {
           dispatch({ type: 'SET_AGENT_STATE', payload: { agentId: agent.id, state: { status: 'processing' } } });
-          dispatch({ type: 'UPDATE_TASK', payload: { task_id: taskId, status: 'IN_PROGRESS' } });
+          dispatch({ type: 'UPDATE_TASK', payload: { task_id: taskId, status: TASK_STATE.WORKING } });
 
-          // Send STATUS message
-          const statusMessage = createA2AMessage(
-            agent, AGENTS.atlas, 'STATUS',
-            {
-              task_id: taskId,
-              status: 'IN_PROGRESS',
-              progress_percent: 30,
-              message: `Processing ${task.task_title}...`,
-            }
-          );
-          dispatch({ type: 'ADD_A2A_MESSAGE', payload: statusMessage });
+          // Send TaskStatusUpdateEvent per A2A spec Section 4.3.2
+          const statusUpdateEvent = {
+            id: generateId(),
+            eventType: 'TaskStatusUpdateEvent',
+            timestamp: Date.now(),
+            payload: createTaskStatusUpdate(taskId, TASK_STATE.WORKING, {
+              role: ROLE.AGENT,
+              parts: [{ type: 'text', text: `Processing ${subtask.task_title}...` }],
+            }),
+            from: agent,
+            to: AGENTS.atlas,
+          };
+          dispatch({ type: 'ADD_A2A_MESSAGE', payload: statusUpdateEvent });
 
           // Generate mock data based on agent type
           let mockData;
@@ -653,39 +897,60 @@ export default function A2ADemo() {
 
           // Call agent with mock data context
           const agentPrompt = getAgentSystemPrompt(agent);
-          const agentInput = `Task: ${task.task_description}\n\nAvailable data:\n${JSON.stringify(mockData, null, 2)}\n\nProvide your analysis and recommendations.`;
+          const agentInput = `Task: ${subtask.task_description}\n\nAvailable data:\n${JSON.stringify(mockData, null, 2)}\n\nProvide your analysis and recommendations.`;
 
           try {
             const result = await callOllama(agentPrompt, agentInput, agent.id);
+            const taskStartTime = Date.now();
 
             // Animate return connection
             const returnConnId = generateId();
             dispatch({ type: 'ADD_CONNECTION', payload: { id: returnConnId, from: agent.id, to: 'atlas', direction: 'incoming' } });
             setTimeout(() => dispatch({ type: 'REMOVE_CONNECTION', payload: returnConnId }), 1000);
 
-            // Send RESULT message
-            const resultMessage = createA2AMessage(
-              agent, AGENTS.atlas, 'RESULT',
-              {
-                task_id: taskId,
-                result: {
-                  status: 'SUCCESS',
+            // Send TaskArtifactUpdateEvent per A2A spec Section 4.3.3
+            const artifactEvent = {
+              id: generateId(),
+              eventType: 'TaskArtifactUpdateEvent',
+              timestamp: Date.now(),
+              payload: createArtifactUpdate(taskId, {
+                artifactId: generateId(),
+                name: `${agent.name} Analysis`,
+                parts: [
+                  { type: 'text', text: result.content },
+                  { type: 'data', data: mockData },
+                ],
+                metadata: {
                   confidence: 0.85 + Math.random() * 0.14,
-                  data: mockData,
-                  summary: result.content.substring(0, 200) + '...',
                   tokens_used: result.tokens,
                 },
-              }
-            );
-            dispatch({ type: 'ADD_A2A_MESSAGE', payload: resultMessage });
+              }),
+              from: agent,
+              to: AGENTS.atlas,
+            };
+            dispatch({ type: 'ADD_A2A_MESSAGE', payload: artifactEvent });
+
+            // Send TaskStatusUpdateEvent with COMPLETED state
+            const completionEvent = {
+              id: generateId(),
+              eventType: 'TaskStatusUpdateEvent',
+              timestamp: Date.now(),
+              payload: createTaskStatusUpdate(taskId, TASK_STATE.COMPLETED, {
+                role: ROLE.AGENT,
+                parts: [{ type: 'text', text: `Task completed successfully` }],
+              }),
+              from: agent,
+              to: AGENTS.atlas,
+            };
+            dispatch({ type: 'ADD_A2A_MESSAGE', payload: completionEvent });
 
             dispatch({
               type: 'UPDATE_TASK',
               payload: {
                 task_id: taskId,
-                status: 'COMPLETED',
-                confidence: resultMessage.result.confidence,
-                duration: Date.now() - taskMessage.timestamp,
+                status: TASK_STATE.COMPLETED,
+                confidence: artifactEvent.payload.artifact.metadata.confidence,
+                duration: Date.now() - taskStartTime,
               }
             });
 
@@ -710,17 +975,22 @@ export default function A2ADemo() {
               data: mockData,
             };
           } catch (err) {
-            dispatch({ type: 'UPDATE_TASK', payload: { task_id: taskId, status: 'FAILED' } });
+            dispatch({ type: 'UPDATE_TASK', payload: { task_id: taskId, status: TASK_STATE.FAILED } });
             dispatch({ type: 'SET_AGENT_STATE', payload: { agentId: agent.id, state: { status: 'idle' } } });
 
-            const errorMessage = createA2AMessage(
-              agent, AGENTS.atlas, 'RESULT',
-              {
-                task_id: taskId,
-                result: { status: 'FAILED', error: err.message },
-              }
-            );
-            dispatch({ type: 'ADD_A2A_MESSAGE', payload: errorMessage });
+            // Send TaskStatusUpdateEvent with FAILED state per A2A spec
+            const errorEvent = {
+              id: generateId(),
+              eventType: 'TaskStatusUpdateEvent',
+              timestamp: Date.now(),
+              payload: createTaskStatusUpdate(taskId, TASK_STATE.FAILED, {
+                role: ROLE.AGENT,
+                parts: [{ type: 'text', text: `Task failed: ${err.message}` }],
+              }),
+              from: agent,
+              to: AGENTS.atlas,
+            };
+            dispatch({ type: 'ADD_A2A_MESSAGE', payload: errorEvent });
 
             return { agent: agent.id, error: err.message };
           }
@@ -766,12 +1036,24 @@ Synthesize these results into a cohesive, helpful travel recommendation for the 
         'atlas'
       );
 
-      // Log synthesis message
-      const synthesisMessage = createA2AMessage(
-        AGENTS.atlas, AGENTS.atlas, 'SYNTHESIS',
-        { action: 'Combining agent results', agents_involved: contributors.map(c => c.id) }
-      );
-      dispatch({ type: 'ADD_A2A_MESSAGE', payload: synthesisMessage });
+      // Log synthesis as TaskArtifactUpdateEvent (Atlas producing final artifact)
+      const synthesisTaskId = generateId();
+      const synthesisEvent = {
+        id: generateId(),
+        eventType: 'TaskArtifactUpdateEvent',
+        timestamp: Date.now(),
+        payload: createArtifactUpdate(synthesisTaskId, {
+          artifactId: generateId(),
+          name: 'Final Synthesis',
+          parts: [
+            { type: 'text', text: 'Combining results from specialist agents' },
+            { type: 'data', data: { agents_involved: contributors.map(c => c.id) } },
+          ],
+        }),
+        from: AGENTS.atlas,
+        to: AGENTS.atlas,
+      };
+      dispatch({ type: 'ADD_A2A_MESSAGE', payload: synthesisEvent });
 
       dispatch({ type: 'SET_AGENT_STATE', payload: { agentId: 'atlas', state: { status: 'idle', tasksCompleted: 1 } } });
 
@@ -939,7 +1221,7 @@ Synthesize these results into a cohesive, helpful travel recommendation for the 
             </h1>
           </div>
           <span className="text-xs px-2 py-1 rounded-full bg-amber-500/20 text-amber-400 font-mono">
-            v{A2A_VERSION}
+            v{A2A_PROTOCOL_VERSION}
           </span>
         </div>
 
@@ -1426,14 +1708,22 @@ function ChatMessage({ message }) {
 }
 
 function MessageBusTab({ messages, messagesEndRef }) {
+  // A2A Protocol event types per spec Sections 3.2.3, 4.2
   const getMessageTypeStyle = (type) => {
     switch (type) {
-      case 'TASK': return { border: '#38bdf8', bg: '#38bdf820' };
-      case 'STATUS': return { border: '#fbbf24', bg: '#fbbf2420' };
-      case 'RESULT': return { border: '#34d399', bg: '#34d39920' };
-      case 'SYNTHESIS': return { border: '#c9a84c', bg: '#c9a84c20' };
-      case 'INTERNAL': return { border: '#6b7280', bg: '#6b728020' };
-      default: return { border: '#6b7280', bg: '#6b728020' };
+      // JSON-RPC method calls per spec Section 9.4
+      case 'SendMessage': return { border: '#38bdf8', bg: '#38bdf820', label: 'SendMessage' };
+      case 'SendStreamingMessage': return { border: '#38bdf8', bg: '#38bdf820', label: 'Stream' };
+      case 'GetTask': return { border: '#8b5cf6', bg: '#8b5cf620', label: 'GetTask' };
+      // Streaming events per spec Section 4.2
+      case 'TaskStatusUpdateEvent': return { border: '#fbbf24', bg: '#fbbf2420', label: 'StatusUpdate' };
+      case 'TaskArtifactUpdateEvent': return { border: '#34d399', bg: '#34d39920', label: 'Artifact' };
+      // Task/Message responses per spec Section 4.1
+      case 'Task': return { border: '#c9a84c', bg: '#c9a84c20', label: 'Task' };
+      case 'Message': return { border: '#a78bfa', bg: '#a78bfa20', label: 'Message' };
+      // Agent Card discovery per spec Section 8
+      case 'AgentCard': return { border: '#fb923c', bg: '#fb923c20', label: 'AgentCard' };
+      default: return { border: '#6b7280', bg: '#6b728020', label: type };
     }
   };
 
@@ -1448,9 +1738,9 @@ function MessageBusTab({ messages, messagesEndRef }) {
       )}
 
       {messages.map((msg, i) => {
-        const style = getMessageTypeStyle(msg.message_type);
-        const fromAgent = AGENTS[msg.from?.agent_id];
-        const toAgent = AGENTS[msg.to?.agent_id];
+        const style = getMessageTypeStyle(msg.eventType || msg.message_type);
+        const fromAgent = msg.fromAgent ? AGENTS[msg.fromAgent] : null;
+        const toAgent = msg.toAgent ? AGENTS[msg.toAgent] : null;
 
         return (
           <div
@@ -1487,7 +1777,7 @@ function MessageBusTab({ messages, messagesEndRef }) {
                   className="px-2 py-0.5 rounded text-xs font-mono font-bold"
                   style={{ color: style.border }}
                 >
-                  {msg.message_type}
+                  {style.label || msg.eventType || msg.message_type}
                 </span>
                 <span className="text-xs text-gray-500 font-mono">
                   {new Date(msg.timestamp).toLocaleTimeString()}
@@ -1497,7 +1787,7 @@ function MessageBusTab({ messages, messagesEndRef }) {
 
             {/* Message content preview */}
             <div className="mt-2 p-2 bg-black/30 rounded text-xs">
-              <JsonHighlight data={msg} collapsed={true} />
+              <JsonHighlight data={msg.payload || msg} collapsed={true} />
             </div>
           </div>
         );
@@ -1509,17 +1799,26 @@ function MessageBusTab({ messages, messagesEndRef }) {
 }
 
 function AgentCardsTab({ agents, agentStates }) {
+  const [selectedAgent, setSelectedAgent] = useState(null);
+
   return (
     <div className="h-full overflow-y-auto p-4 scrollbar-thin">
       <div className="grid grid-cols-2 gap-4">
         {Object.values(agents).map(agent => {
           const state = agentStates[agent.id];
+          const agentCard = createAgentCard(agent);
 
           return (
             <div
               key={agent.id}
-              className="glass-panel rounded-xl p-4"
-              style={{ borderColor: `${agent.color}40` }}
+              className={`glass-panel rounded-xl p-4 cursor-pointer transition-all ${
+                selectedAgent === agent.id ? 'ring-2' : 'hover:ring-1'
+              }`}
+              style={{
+                borderColor: `${agent.color}40`,
+                '--tw-ring-color': agent.color,
+              }}
+              onClick={() => setSelectedAgent(selectedAgent === agent.id ? null : agent.id)}
             >
               {/* Header */}
               <div className="flex items-start justify-between mb-3">
@@ -1570,12 +1869,24 @@ function AgentCardsTab({ agents, agentStates }) {
                 </div>
               </div>
 
-              {/* Simulated endpoint */}
+              {/* Endpoint */}
               <div className="mt-3 p-2 bg-black/30 rounded">
                 <code className="text-[10px] font-mono text-gray-500">
                   GET /agents/{agent.id}/.well-known/agent.json
                 </code>
               </div>
+
+              {/* Agent Card JSON (expanded when selected) */}
+              {selectedAgent === agent.id && (
+                <div className="mt-3">
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="text-xs text-gray-400">📋 Agent Card JSON (exchanged during A2A handshake)</span>
+                  </div>
+                  <div className="p-2 bg-black/50 rounded max-h-[200px] overflow-y-auto">
+                    <JsonHighlight data={agentCard} collapsed={false} />
+                  </div>
+                </div>
+              )}
             </div>
           );
         })}
@@ -1585,12 +1896,23 @@ function AgentCardsTab({ agents, agentStates }) {
 }
 
 function TaskTrackerTab({ tasks, agents }) {
-  const columns = ['QUEUED', 'IN_PROGRESS', 'COMPLETED', 'FAILED'];
+  // Use official A2A TaskState values
+  const columns = [TASK_STATE.SUBMITTED, TASK_STATE.WORKING, TASK_STATE.COMPLETED, TASK_STATE.FAILED];
 
   const tasksByStatus = columns.reduce((acc, status) => {
     acc[status] = tasks.filter(t => t.status === status);
     return acc;
   }, {});
+
+  const getStatusLabel = (status) => {
+    switch(status) {
+      case TASK_STATE.SUBMITTED: return 'SUBMITTED';
+      case TASK_STATE.WORKING: return 'WORKING';
+      case TASK_STATE.COMPLETED: return 'COMPLETED';
+      case TASK_STATE.FAILED: return 'FAILED';
+      default: return status;
+    }
+  };
 
   return (
     <div className="h-full overflow-y-auto p-4 scrollbar-thin">
@@ -1599,12 +1921,12 @@ function TaskTrackerTab({ tasks, agents }) {
           <div key={status} className="flex flex-col">
             <div className="flex items-center justify-between mb-2">
               <span className={`text-xs font-display font-semibold ${
-                status === 'COMPLETED' ? 'text-emerald-400' :
-                status === 'FAILED' ? 'text-red-400' :
-                status === 'IN_PROGRESS' ? 'text-amber-400' :
+                status === TASK_STATE.COMPLETED ? 'text-emerald-400' :
+                status === TASK_STATE.FAILED ? 'text-red-400' :
+                status === TASK_STATE.WORKING ? 'text-amber-400' :
                 'text-gray-400'
               }`}>
-                {status.replace('_', ' ')}
+                {getStatusLabel(status)}
               </span>
               <span className="text-xs text-gray-500">{tasksByStatus[status].length}</span>
             </div>
@@ -1626,7 +1948,7 @@ function TaskTrackerTab({ tasks, agents }) {
                     </div>
                     <div className="text-xs text-gray-300 truncate">{task.title}</div>
 
-                    {status === 'IN_PROGRESS' && (
+                    {status === TASK_STATE.WORKING && (
                       <div className="mt-2 h-1 bg-white/10 rounded-full overflow-hidden">
                         <div
                           className="h-full rounded-full animate-pulse"
@@ -1638,7 +1960,7 @@ function TaskTrackerTab({ tasks, agents }) {
                       </div>
                     )}
 
-                    {status === 'COMPLETED' && task.confidence && (
+                    {status === TASK_STATE.COMPLETED && task.confidence && (
                       <div className="mt-1 text-xs text-emerald-400">
                         {(task.confidence * 100).toFixed(0)}% confidence
                       </div>
@@ -1661,8 +1983,8 @@ function TaskTrackerTab({ tasks, agents }) {
 }
 
 function SessionIntelligenceTab({ stats, agentStates, messages, tasks }) {
-  const completedTasks = tasks.filter(t => t.status === 'COMPLETED').length;
-  const failedTasks = tasks.filter(t => t.status === 'FAILED').length;
+  const completedTasks = tasks.filter(t => t.status === TASK_STATE.COMPLETED).length;
+  const failedTasks = tasks.filter(t => t.status === TASK_STATE.FAILED).length;
   const successRate = tasks.length > 0 ? (completedTasks / tasks.length * 100).toFixed(0) : 0;
 
   const totalTokens = Object.values(agentStates).reduce((sum, s) => sum + (s.totalTokens || 0), 0);

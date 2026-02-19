@@ -1,16 +1,28 @@
 # 🌐 A2A Protocol Demo - Agent-to-Agent Travel Planning
 
-> **A professional demo showcasing how multiple specialized AI agents communicate using the A2A protocol to fulfill complex travel requests.**
+> **A professional demo showcasing how multiple specialized AI agents communicate using the official [A2A Protocol v1.0](https://a2a-protocol.org/specification/) to fulfill complex travel requests.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js](https://img.shields.io/badge/Node.js-18+-green.svg)](https://nodejs.org/)
 [![Ollama](https://img.shields.io/badge/Ollama-qwen3:8b-blue.svg)](https://ollama.ai)
+[![A2A Protocol](https://img.shields.io/badge/A2A%20Protocol-v1.0-c9a84c.svg)](https://a2a-protocol.org)
 
 ---
 
 ## 🌟 Overview
 
-This demo visualizes Agent-to-Agent (A2A) communication where a central **Orchestrator Agent** breaks down complex travel requests and delegates sub-tasks to **5 Specialist Agents**. Each agent has its own identity, capabilities, and communicates via structured JSON messages.
+This demo implements the **official A2A Protocol v1.0** specification for inter-agent communication. A central **Orchestrator Agent (Atlas)** breaks down complex travel requests and delegates sub-tasks to **5 Specialist Agents**, each communicating via JSON-RPC 2.0 messages as defined by the A2A standard.
+
+### A2A Protocol Compliance
+
+This implementation follows the [A2A Protocol Specification](https://a2a-protocol.org/specification/) including:
+
+- ✅ **Agent Cards** served at `/.well-known/agent-card.json` (Section 4.4.1)
+- ✅ **TaskState enum** with official values: `TASK_STATE_SUBMITTED`, `TASK_STATE_WORKING`, `TASK_STATE_COMPLETED`, `TASK_STATE_FAILED` (Section 4.3.1)
+- ✅ **Message structure** with `role` and `parts` array (Section 4.2)
+- ✅ **TaskStatusUpdateEvent** for progress updates (Section 4.3.2)
+- ✅ **TaskArtifactUpdateEvent** for delivering results (Section 4.3.3)
+- ✅ **JSON-RPC 2.0** protocol binding with `SendMessage` method (Section 5)
 
 ---
 
@@ -107,60 +119,113 @@ npm run dev
 
 ---
 
-## 📨 A2A Protocol Messages
+## 📨 A2A Protocol Messages (Official Spec)
 
-All inter-agent communication uses structured JSON:
+All inter-agent communication follows the **A2A Protocol v1.0** specification with JSON-RPC 2.0 binding:
 
-**TASK** (Orchestrator → Agent):
+### SendMessage Request (JSON-RPC 2.0)
 ```json
 {
-  "a2a_version": "1.0",
-  "message_type": "TASK",
-  "from": { "agent_id": "atlas", "role": "orchestrator" },
-  "to": { "agent_id": "skyler", "role": "specialist" },
-  "task": {
-    "task_id": "uuid",
-    "title": "Search flights NYC to Dubai",
-    "priority": "HIGH"
+  "jsonrpc": "2.0",
+  "method": "a2a.sendMessage",
+  "id": "req-abc123",
+  "params": {
+    "message": {
+      "messageId": "msg-xyz789",
+      "role": "user",
+      "parts": [
+        { "type": "text", "text": "Search flights NYC to Dubai" },
+        { "type": "data", "data": { "priority": "HIGH" } }
+      ],
+      "metadata": {}
+    },
+    "configuration": {
+      "acceptedOutputModes": ["text", "data"],
+      "blocking": false
+    }
   }
 }
 ```
 
-**STATUS** / **RESULT** (Agent → Orchestrator):
+### TaskStatusUpdateEvent (Agent → Client)
 ```json
 {
-  "message_type": "RESULT",
-  "result": {
-    "status": "SUCCESS",
-    "confidence": 0.94,
-    "summary": "Found 3 flights. Best: Emirates EK-512 at $542"
+  "eventType": "TaskStatusUpdateEvent",
+  "taskId": "task-def456",
+  "status": {
+    "state": "TASK_STATE_WORKING",
+    "message": {
+      "role": "agent",
+      "parts": [{ "type": "text", "text": "Searching flight options..." }]
+    },
+    "timestamp": "2025-02-19T13:45:00Z"
   }
 }
 ```
 
-**Agent Card** (Well-Known Endpoint):
+### TaskArtifactUpdateEvent (Agent → Client)
 ```json
 {
-  "agent_id": "skyler",
+  "eventType": "TaskArtifactUpdateEvent",
+  "taskId": "task-def456",
+  "artifact": {
+    "artifactId": "art-ghi012",
+    "name": "Flight Analysis",
+    "parts": [
+      { "type": "text", "text": "Found 3 optimal flights..." },
+      { "type": "data", "data": { "flights": [...], "confidence": 0.94 } }
+    ],
+    "metadata": { "tokens_used": 1250 }
+  }
+}
+```
+
+### Agent Card (/.well-known/agent-card.json)
+```json
+{
   "name": "Skyler - Flights Agent",
+  "description": "Expert in airline routes and flight pricing",
   "version": "2.1.0",
-  "capabilities": ["search_flights", "compare_fares"],
-  "supported_message_types": ["TASK", "STATUS", "RESULT"],
-  "max_concurrent_tasks": 3
+  "url": "https://skyler.agents.local",
+  "supportedInterfaces": ["a2a-v1"],
+  "capabilities": {
+    "streaming": true,
+    "stateTransitionHistory": true,
+    "pushNotifications": false
+  },
+  "skills": [
+    {
+      "id": "search_flights",
+      "name": "Search Flights",
+      "description": "Search and compare flight options"
+    }
+  ],
+  "defaultInputModes": ["text", "data"],
+  "defaultOutputModes": ["text", "data"]
 }
 ```
 
 ---
 
-## ⚙️ How It Works
+## ⚙️ How It Works (A2A Protocol Flow)
 
-1. 👤 User sends request to Atlas
-2. 🧠 Atlas decomposes into sub-tasks (LLM call)
-3. 📨 Tasks dispatched to specialists in parallel
-4. ⚙️ Each agent processes with its own LLM context
-5. 📬 Results returned via A2A messages
-6. 🔀 Atlas synthesizes all results (LLM call)
-7. 💬 Final response with contributor badges
+1. 👤 **User Request** → User sends travel query to Atlas (Orchestrator)
+2. 🔍 **Agent Discovery** → Atlas fetches Agent Cards from `/.well-known/agent-card.json` endpoints
+3. 🧠 **Task Decomposition** → Atlas uses LLM to break request into sub-tasks
+4. 📨 **SendMessage** → Tasks dispatched via JSON-RPC 2.0 `a2a.sendMessage` method
+5. ⚙️ **TaskStatusUpdateEvent** → Agents emit `TASK_STATE_WORKING` progress updates
+6. 📦 **TaskArtifactUpdateEvent** → Agents deliver results as artifacts with parts
+7. ✅ **Task Completion** → Agents emit `TASK_STATE_COMPLETED` status
+8. 🔀 **Synthesis** → Atlas aggregates all artifacts and synthesizes final response
+9. 💬 **Response** → User receives cohesive answer with contributor badges
+
+### A2A Task Lifecycle
+
+```
+TASK_STATE_SUBMITTED  →  TASK_STATE_WORKING  →  TASK_STATE_COMPLETED
+                                             └→  TASK_STATE_FAILED
+                                             └→  TASK_STATE_CANCELED
+```
 
 ---
 
@@ -168,9 +233,11 @@ All inter-agent communication uses structured JSON:
 
 | Endpoint | Description |
 |----------|-------------|
-| `POST /api/a2a/chat` | A2A agent communication |
+| `POST /api/a2a/chat` | A2A agent communication (LLM call) |
 | `GET /api/health` | Health check |
-| `GET /api/tools` | List MCP tools |
+| `GET /.well-known/agent-card.json` | Atlas orchestrator's Agent Card |
+| `GET /.well-known/agent-cards.json` | All 6 Agent Cards (discovery) |
+| `GET /agents/:id/.well-known/agent-card.json` | Specific agent's card (skyler, haven, luma, vera, finn) |
 
 ---
 
@@ -189,4 +256,12 @@ MIT License
 
 ---
 
-**Built with React, Ollama, and the A2A Protocol**
+## 📚 References
+
+- [A2A Protocol Specification v1.0](https://a2a-protocol.org/specification/)
+- [A2A GitHub Repository](https://github.com/a2aproject/A2A)
+- [Google A2A Project](https://github.com/google/A2A)
+
+---
+
+**Built with React, Ollama, and the [A2A Protocol v1.0](https://a2a-protocol.org)**

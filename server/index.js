@@ -1,19 +1,15 @@
 /**
- * Voyager AI - Travel Agent Demo Server
- * Express backend with WebSocket for real-time log streaming
+ * A2A Protocol Demo Server
+ * Express backend for Agent-to-Agent communication demo
  */
 
 import express from 'express';
 import cors from 'cors';
 import { createServer } from 'http';
-import { WebSocketServer } from 'ws';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 import logger from './logger.js';
-import ollamaService from './ollamaService.js';
-import { toolRegistry } from './mcpTools.js';
-import mcpProtocol from './mcpProtocol.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -21,25 +17,13 @@ const __dirname = path.dirname(__filename);
 // Configuration
 const PORT = process.env.PORT || 3001;
 const HOST = process.env.HOST || 'localhost';
+const OLLAMA_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
+const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'qwen3:8b';
+const A2A_PROTOCOL_VERSION = '1.0';
 
 // Initialize Express app
 const app = express();
 const server = createServer(app);
-
-// WebSocket server for real-time logs
-const wss = new WebSocketServer({ server, path: '/ws' });
-
-// Connected WebSocket clients
-const wsClients = new Set();
-
-// Session stats
-let sessionStats = {
-  startTime: Date.now(),
-  totalApiCalls: 0,
-  totalToolInvocations: 0,
-  estimatedTokens: 0,
-  responseTimes: [],
-};
 
 // Middleware
 app.use(cors());
@@ -54,189 +38,212 @@ app.use((req, res, next) => {
   next();
 });
 
-// Broadcast to all WebSocket clients
-function broadcast(data) {
-  const message = JSON.stringify(data);
-  wsClients.forEach(client => {
-    if (client.readyState === 1) { // WebSocket.OPEN
-      client.send(message);
-    }
-  });
+// ════════════════════════════════════════════════════════════════════════════════
+// AGENT DEFINITIONS (A2A Protocol)
+// ════════════════════════════════════════════════════════════════════════════════
+
+const AGENTS = {
+  atlas: {
+    id: 'atlas',
+    name: 'Atlas',
+    role: 'orchestrator',
+    description: 'Master travel orchestrator that decomposes requests and coordinates specialist agents',
+    version: '2.0.0',
+    emoji: '🧠',
+    color: '#c9a84c',
+    skills: ['task_decomposition', 'agent_routing', 'response_synthesis'],
+    maxConcurrentTasks: 10,
+  },
+  skyler: {
+    id: 'skyler',
+    name: 'Skyler',
+    role: 'specialist',
+    description: 'Expert in airline routes, flight pricing, and timing optimization',
+    version: '2.1.0',
+    emoji: '✈️',
+    color: '#38bdf8',
+    skills: ['search_flights', 'compare_fares', 'find_stopover_routes'],
+    maxConcurrentTasks: 5,
+  },
+  haven: {
+    id: 'haven',
+    name: 'Haven',
+    role: 'specialist',
+    description: 'Accommodation expert for hotels, resorts, and unique stays worldwide',
+    version: '1.8.0',
+    emoji: '🏨',
+    color: '#34d399',
+    skills: ['search_hotels', 'check_availability', 'compare_properties'],
+    maxConcurrentTasks: 5,
+  },
+  luma: {
+    id: 'luma',
+    name: 'Luma',
+    role: 'specialist',
+    description: 'Local experiences curator for tours, activities, and dining',
+    version: '2.2.0',
+    emoji: '🗺️',
+    color: '#a78bfa',
+    skills: ['search_activities', 'recommend_restaurants', 'cultural_tips'],
+    maxConcurrentTasks: 5,
+  },
+  vera: {
+    id: 'vera',
+    name: 'Vera',
+    role: 'specialist',
+    description: 'Travel compliance expert for visas, regulations, and advisories',
+    version: '1.5.0',
+    emoji: '🛡️',
+    color: '#fb923c',
+    skills: ['get_visa_requirements', 'travel_advisory', 'health_requirements'],
+    maxConcurrentTasks: 3,
+  },
+  finn: {
+    id: 'finn',
+    name: 'Finn',
+    role: 'specialist',
+    description: 'Budget optimization expert for cost analysis and currency exchange',
+    version: '1.9.0',
+    emoji: '💰',
+    color: '#f472b6',
+    skills: ['currency_exchange', 'budget_optimization', 'cost_comparison'],
+    maxConcurrentTasks: 3,
+  },
+};
+
+// ════════════════════════════════════════════════════════════════════════════════
+// A2A PROTOCOL UTILITIES
+// ════════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Create an Agent Card per A2A spec Section 4.4.1
+ */
+function createAgentCard(agent) {
+  return {
+    name: `${agent.name} - ${agent.role.charAt(0).toUpperCase() + agent.role.slice(1)} Agent`,
+    description: agent.description,
+    version: agent.version,
+    url: `http://localhost:${PORT}/agents/${agent.id}`,
+    supportedInterfaces: [
+      {
+        url: `http://localhost:${PORT}/agents/${agent.id}/a2a/v1`,
+        protocolBinding: 'JSONRPC',
+        protocolVersion: A2A_PROTOCOL_VERSION,
+      },
+    ],
+    capabilities: {
+      streaming: true,
+      pushNotifications: false,
+      stateTransitionHistory: true,
+      extendedAgentCard: false,
+    },
+    skills: agent.skills.map(skill => ({
+      id: skill,
+      name: skill.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
+      description: `${agent.name} capability: ${skill}`,
+      tags: [agent.role, 'travel'],
+      inputModes: ['text/plain', 'application/json'],
+      outputModes: ['text/plain', 'application/json'],
+    })),
+    defaultInputModes: ['text/plain', 'application/json'],
+    defaultOutputModes: ['text/plain', 'application/json'],
+    metadata: {
+      agentId: agent.id,
+      emoji: agent.emoji,
+      color: agent.color,
+      maxConcurrentTasks: agent.maxConcurrentTasks,
+    },
+  };
 }
 
-// WebSocket connection handler
-wss.on('connection', (ws) => {
-  logger.info('WebSocket client connected');
-  wsClients.add(ws);
+/**
+ * Check Ollama health
+ */
+async function checkOllamaHealth() {
+  try {
+    const response = await fetch(`${OLLAMA_URL}/api/tags`);
+    if (!response.ok) throw new Error('Ollama not responding');
+    const data = await response.json();
+    const hasModel = data.models?.some(m => m.name.includes(OLLAMA_MODEL.split(':')[0]));
+    return {
+      healthy: true,
+      url: OLLAMA_URL,
+      model: OLLAMA_MODEL,
+      modelAvailable: hasModel,
+      models: data.models?.map(m => m.name) || [],
+    };
+  } catch (error) {
+    return {
+      healthy: false,
+      error: error.message,
+      url: OLLAMA_URL,
+      model: OLLAMA_MODEL,
+    };
+  }
+}
 
-  // Send initial session info
-  ws.send(JSON.stringify({
-    type: 'session_init',
-    data: {
-      stats: sessionStats,
-      serverInfo: mcpProtocol.getServerInfo(),
-    },
-  }));
-
-  ws.on('close', () => {
-    logger.info('WebSocket client disconnected');
-    wsClients.delete(ws);
-  });
-
-  ws.on('error', (error) => {
-    logger.error('WebSocket error', { error: error.message });
-    wsClients.delete(ws);
-  });
-});
-
-// ============================================
-// API Routes
-// ============================================
+// ════════════════════════════════════════════════════════════════════════════════
+// API ENDPOINTS
+// ════════════════════════════════════════════════════════════════════════════════
 
 /**
  * Health check endpoint
  */
 app.get('/api/health', async (req, res) => {
-  const ollamaHealth = await ollamaService.checkOllamaHealth();
+  const ollamaHealth = await checkOllamaHealth();
   res.json({
     status: 'ok',
     timestamp: new Date().toISOString(),
     server: {
-      name: 'voyager-ai-server',
+      name: 'a2a-demo-server',
       version: '1.0.0',
-      uptime: Math.floor((Date.now() - sessionStats.startTime) / 1000),
+      protocol: `A2A v${A2A_PROTOCOL_VERSION}`,
     },
     ollama: ollamaHealth,
-    mcp: {
-      serverName: mcpProtocol.getServerInfo().name,
-      toolsRegistered: toolRegistry.length,
-    },
+    agents: Object.keys(AGENTS).length,
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════════
+// A2A PROTOCOL - Agent Card Endpoints (per spec Section 4.4.1)
+// ════════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Get all agent cards (discovery endpoint)
+ */
+app.get('/.well-known/agent-cards.json', (req, res) => {
+  const cards = Object.values(AGENTS).map(agent => createAgentCard(agent));
+  res.json({
+    agents: cards,
+    protocolVersion: A2A_PROTOCOL_VERSION,
+    timestamp: new Date().toISOString(),
   });
 });
 
 /**
- * Initialize MCP session
+ * Get specific agent card by ID
  */
-app.post('/api/mcp/init', (req, res) => {
-  try {
-    const session = ollamaService.initializeMcpSession();
+app.get('/agents/:agentId/.well-known/agent-card.json', (req, res) => {
+  const { agentId } = req.params;
+  const agent = AGENTS[agentId];
 
-    // Broadcast initialization logs
-    session.logs.forEach(log => {
-      broadcast({ type: 'log', data: log });
-    });
-
-    res.json({
-      success: true,
-      ...session,
-    });
-  } catch (error) {
-    logger.error('MCP init error', { error: error.message });
-    res.status(500).json({ error: error.message });
-  }
-});
-
-/**
- * Get MCP handshake sequence
- */
-app.get('/api/mcp/handshake', (req, res) => {
-  const handshake = mcpProtocol.simulateMcpHandshake();
-  res.json(handshake);
-});
-
-/**
- * Get all registered tools
- */
-app.get('/api/tools', (req, res) => {
-  const tools = toolRegistry.map(t => ({
-    name: t.name,
-    description: t.description,
-    inputSchema: t.inputSchema,
-    usageCount: t.usageCount,
-  }));
-  res.json({ tools });
-});
-
-/**
- * Get tool stats
- */
-app.get('/api/tools/stats', (req, res) => {
-  const stats = ollamaService.getToolStats();
-  res.json({ stats });
-});
-
-/**
- * Chat endpoint - main AI interaction
- */
-app.post('/api/chat', async (req, res) => {
-  const { messages } = req.body;
-
-  if (!messages || !Array.isArray(messages)) {
-    return res.status(400).json({ error: 'Messages array is required' });
+  if (!agent) {
+    return res.status(404).json({ error: `Agent '${agentId}' not found` });
   }
 
-  const startTime = Date.now();
-  sessionStats.totalApiCalls++;
-
-  try {
-    // Process chat with real-time log streaming
-    const result = await ollamaService.processChat(messages, (logEntry) => {
-      broadcast({ type: 'log', data: logEntry });
-
-      // Update stats
-      if (logEntry.type === 'TOOL_CALL') {
-        sessionStats.totalToolInvocations++;
-      }
-    });
-
-    const responseTime = Date.now() - startTime;
-    sessionStats.responseTimes.push(responseTime);
-    sessionStats.estimatedTokens += (result.response.content?.length || 0) / 4;
-
-    // Broadcast updated stats
-    broadcast({
-      type: 'stats_update',
-      data: getSessionStats(),
-    });
-
-    res.json({
-      success: true,
-      response: result.response,
-      stats: result.stats,
-    });
-  } catch (error) {
-    logger.error('Chat error', { error: error.message, stack: error.stack });
-    res.status(500).json({
-      success: false,
-      error: error.message,
-    });
-  }
+  res.json(createAgentCard(agent));
 });
 
 /**
- * Get session statistics
+ * Default agent card (Atlas - the orchestrator)
  */
-app.get('/api/stats', (req, res) => {
-  res.json(getSessionStats());
+app.get('/.well-known/agent-card.json', (req, res) => {
+  res.json(createAgentCard(AGENTS.atlas));
 });
 
-/**
- * Reset session
- */
-app.post('/api/session/reset', (req, res) => {
-  sessionStats = {
-    startTime: Date.now(),
-    totalApiCalls: 0,
-    totalToolInvocations: 0,
-    estimatedTokens: 0,
-    responseTimes: [],
-  };
-  ollamaService.resetToolStats();
-
-  broadcast({ type: 'session_reset', data: getSessionStats() });
-
-  res.json({ success: true, stats: getSessionStats() });
-});
+// ════════════════════════════════════════════════════════════════════════════════
+// A2A PROTOCOL - Agent Communication Endpoint
+// ════════════════════════════════════════════════════════════════════════════════
 
 /**
  * A2A Agent Chat endpoint - For Agent-to-Agent protocol demo
@@ -250,11 +257,11 @@ app.post('/api/a2a/chat', async (req, res) => {
   }
 
   try {
-    const response = await fetch('http://localhost:11434/api/chat', {
+    const response = await fetch(`${OLLAMA_URL}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'qwen3:8b',
+        model: OLLAMA_MODEL,
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userMessage }
@@ -298,24 +305,6 @@ app.post('/api/a2a/chat', async (req, res) => {
   }
 });
 
-/**
- * Get session stats helper
- */
-function getSessionStats() {
-  const avgResponseTime = sessionStats.responseTimes.length > 0
-    ? Math.round(sessionStats.responseTimes.reduce((a, b) => a + b, 0) / sessionStats.responseTimes.length)
-    : 0;
-
-  return {
-    sessionDuration: Date.now() - sessionStats.startTime,
-    totalApiCalls: sessionStats.totalApiCalls,
-    totalToolInvocations: sessionStats.totalToolInvocations,
-    estimatedTokens: Math.round(sessionStats.estimatedTokens),
-    avgResponseTime,
-    toolBreakdown: ollamaService.getToolStats(),
-  };
-}
-
 // Serve static files in production
 if (process.env.NODE_ENV === 'production') {
   app.use(express.static(path.join(__dirname, '..', 'dist')));
@@ -332,17 +321,17 @@ app.use((err, req, res, next) => {
 
 // Start server
 server.listen(PORT, HOST, () => {
-  logger.info(`🚀 Voyager AI Server running at http://${HOST}:${PORT}`);
-  logger.info(`📡 WebSocket available at ws://${HOST}:${PORT}/ws`);
-  logger.info(`🤖 Using Ollama model: ${ollamaService.OLLAMA_MODEL}`);
-  logger.info(`🔧 ${toolRegistry.length} MCP tools registered`);
+  logger.info(`🚀 A2A Protocol Demo Server running at http://${HOST}:${PORT}`);
+  logger.info(`🤖 Using Ollama model: ${OLLAMA_MODEL}`);
+  logger.info(`📋 ${Object.keys(AGENTS).length} agents available`);
+  logger.info(`🌐 Agent Cards: http://${HOST}:${PORT}/.well-known/agent-cards.json`);
 
   // Check Ollama health on startup
-  ollamaService.checkOllamaHealth().then(health => {
+  checkOllamaHealth().then(health => {
     if (health.healthy) {
       logger.info(`✅ Ollama connected at ${health.url}`);
       if (!health.modelAvailable) {
-        logger.warn(`⚠️  Model ${ollamaService.OLLAMA_MODEL} not found. Run: ollama pull ${ollamaService.OLLAMA_MODEL}`);
+        logger.warn(`⚠️  Model ${OLLAMA_MODEL} not found. Run: ollama pull ${OLLAMA_MODEL}`);
       }
     } else {
       logger.error(`❌ Ollama not available: ${health.error}`);
